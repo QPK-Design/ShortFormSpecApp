@@ -1,0 +1,71 @@
+﻿<Window x:Class="ShortFormSpecApp.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Short Form Spec to Revit" Height="260" Width="700">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Word file -->
+        <TextBlock Grid.Row="0" Text="Word document:" FontWeight="SemiBold"/>
+        <Grid Grid.Row="0" Margin="0,22,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="120"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBox Grid.Column="0"
+                     Text="{Binding WordFilePath, UpdateSourceTrigger=PropertyChanged}"
+                     IsReadOnly="True"
+                     Height="26"/>
+
+            <Button Grid.Column="2"
+                    Content="Browse..."
+                    Height="26"
+                    Command="{Binding BrowseWordCommand}"/>
+        </Grid>
+
+        <!-- Sheet search -->
+        <TextBlock Grid.Row="2" Text="Find sheet (partial text):" FontWeight="SemiBold"/>
+        <TextBox Grid.Row="2"
+                 Margin="0,22,0,0"
+                 Height="26"
+                 Text="{Binding SheetSearchText, UpdateSourceTrigger=PropertyChanged}"/>
+
+        <!-- Sheet dropdown -->
+        <TextBlock Grid.Row="4" Text="Select sheet:" FontWeight="SemiBold"/>
+        <ComboBox Grid.Row="4"
+                  Margin="0,22,0,0"
+                  Height="28"
+                  ItemsSource="{Binding FilteredSheetsView}"
+                  SelectedItem="{Binding SelectedSheet}"
+                  IsTextSearchEnabled="False">
+            <ComboBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock>
+                        <Run Text="{Binding SheetNumber}"/>
+                        <Run Text=" - "/>
+                        <Run Text="{Binding Name}"/>
+                    </TextBlock>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <!-- Actions -->
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Close" Width="90" Height="28" Margin="0,0,8,0" IsCancel="True"/>
+            <Button Content="Place on Sheet"
+                Width="140" Height="28"
+                Command="{Binding PlaceCommand}" />
+
+        </StackPanel>
+    </Grid>
+</Window>
