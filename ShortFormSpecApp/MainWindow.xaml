@@ -1,7 +1,7 @@
 ﻿<Window x:Class="ShortFormSpecApp.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Short Form Spec to Revit" Height="260" Width="700">
+        Title="Short Form Spec to Revit Test" Height="260" Width="700">
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
