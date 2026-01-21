@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "ShortFormSpecApp": {
+      "commandName": "Project"
+    },
+    "Launch": {
+      "commandName": "Executable",
+      "executablePath": "C:\\Program Files\\Autodesk\\Revit 2025\\Revit.exe"
+    }
+  }
+}
