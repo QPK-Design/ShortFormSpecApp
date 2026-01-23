@@ -52,19 +52,60 @@ namespace ShortFormSpecApp
             }
         }
 
-        private string _textBoxWidthFt = "2.5";   // default ~30"
+        // -------------------
+        // Text box width
+        // -------------------
+        private string _textBoxWidthFt = "2";
         public string TextBoxWidthFt
         {
             get => _textBoxWidthFt;
             set { _textBoxWidthFt = value; OnPropertyChanged(); RaiseButtons(); }
         }
 
-        private string _pageHeightFt = "7.5";     // default-ish usable vertical stack height
+        private string _textBoxWidthIn = "6";
+        public string TextBoxWidthIn
+        {
+            get => _textBoxWidthIn;
+            set { _textBoxWidthIn = value; OnPropertyChanged(); RaiseButtons(); }
+        }
+
+        // -------------------
+        // Page height
+        // -------------------
+        private string _pageHeightFt = "7";
         public string PageHeightFt
         {
             get => _pageHeightFt;
             set { _pageHeightFt = value; OnPropertyChanged(); RaiseButtons(); }
         }
+
+        private string _pageHeightIn = "6";
+        public string PageHeightIn
+        {
+            get => _pageHeightIn;
+            set { _pageHeightIn = value; OnPropertyChanged(); RaiseButtons(); }
+        }
+
+        public bool TryGetTextBoxWidthFt(out double widthFt)
+            => TryParseFeetAndInches(TextBoxWidthFt, TextBoxWidthIn, out widthFt);
+
+        public bool TryGetPageHeightFt(out double heightFt)
+            => TryParseFeetAndInches(PageHeightFt, PageHeightIn, out heightFt);
+
+        private static bool TryParseFeetAndInches(string ftStr, string inStr, out double valueFt)
+        {
+            valueFt = 0;
+
+            if (!double.TryParse(ftStr, out double ft)) return false;
+            if (!double.TryParse(inStr, out double inch)) return false;
+
+            if (ft < 0 || inch < 0) return false;
+
+            valueFt = ft + inch / 12.0;
+            return valueFt > 0;
+        }
+
+
 
         public bool TryGetTextBoxWidth(out double widthFt)
             => TryParsePositiveDouble(TextBoxWidthFt, out widthFt);
@@ -136,14 +177,15 @@ namespace ShortFormSpecApp
         private bool CanPlaceSingle()
             => !string.IsNullOrWhiteSpace(WordFilePath)
                && SelectedSheet != null
-               && TryGetTextBoxWidth(out _)
-               && TryGetPageHeight(out _);
+               && TryGetTextBoxWidthFt(out _)
+               && TryGetPageHeightFt(out _);
 
         private bool CanPlaceMulti()
             => !string.IsNullOrWhiteSpace(FolderPath)
                && SelectedSheet != null
-               && TryGetTextBoxWidth(out _)
-               && TryGetPageHeight(out _);
+               && TryGetTextBoxWidthFt(out _)
+               && TryGetPageHeightFt(out _);
+
 
         private void RaiseButtons()
         {
@@ -156,8 +198,11 @@ namespace ShortFormSpecApp
             _handler.WordPath = WordFilePath;
             _handler.TargetSheetId = SelectedSheet.Id;
 
-            if (TryGetTextBoxWidth(out double w)) _handler.WrapWidthFt = w;
-            if (TryGetPageHeight(out double h)) _handler.PageHeightFt = h;
+            if (TryGetTextBoxWidthFt(out double w))
+                _handler.WrapWidthFt = w;
+
+            if (TryGetPageHeightFt(out double h))
+                _handler.PageHeightFt = h;
 
             _externalEvent.Raise();
         }
