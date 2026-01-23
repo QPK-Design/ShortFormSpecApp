@@ -49,6 +49,7 @@ namespace ShortFormSpecApp
 
             var sb = new StringBuilder();
             var paragraphs = new List<ParsedParagraph>();
+            var counters = new Dictionary<int, int>();
 
             foreach (var p in body.Descendants<Paragraph>())
             {
@@ -115,11 +116,20 @@ namespace ShortFormSpecApp
                 // If you’re only doing indent right now, keep list type None
                 Autodesk.Revit.DB.ListType revitListType = Autodesk.Revit.DB.ListType.None;
 
-                int startIdx = sb.Length;
-                AppendLine(sb, raw);
-                int len = raw.Length;
+                // 🔹 NEW: build prefix from indent level
+                string prefix = GetPrefixForLevel(indentLevel, raw, counters);
 
-                var style = ClassifyLine(raw);
+                // 🔹 Combine prefix + text
+                string finalText = prefix + raw;
+
+                // 🔹 Append combined text
+                int startIdx = sb.Length;
+                AppendLine(sb, finalText);
+                int len = finalText.Length;
+
+                // Style should be based on the *actual visible text*
+                var style = ClassifyLine(finalText);
+
 
                 paragraphs.Add(new ParsedParagraph
                 {
@@ -133,6 +143,112 @@ namespace ShortFormSpecApp
 
             return new ParsedSpec { Text = sb.ToString(), Paragraphs = paragraphs };
         }
+
+        private static void ResetDeeperLevels(Dictionary<int, int> counters, int currentLevel)
+        {
+            // Example: currentLevel = 1 => reset 2..8
+            for (int lvl = currentLevel + 1; lvl <= 8; lvl++)
+                counters[lvl] = 0;
+        }
+
+
+        private static string GetPrefixForLevel(int indentLevel, string raw, Dictionary<int, int> counters)
+        {
+            EnsureCounterKeys(counters);
+
+            var trimmed = raw.TrimStart();
+
+            // SECTION line: no prefix, no counter changes
+            if (trimmed.StartsWith("SECTION", StringComparison.OrdinalIgnoreCase))
+                return "";
+
+            bool isPartLine = trimmed.StartsWith("PART ", StringComparison.OrdinalIgnoreCase);
+
+            bool isAllCapsHeading =
+                trimmed.Length >= 3 &&
+                trimmed == trimmed.ToUpperInvariant() &&
+                trimmed.Any(char.IsLetter) &&
+                !isPartLine;
+
+            // Convert indentLevel (0-based) to prefix level (1..8)
+            int level = Math.Clamp(indentLevel + 1, 1, 8);
+
+            // ALL CAPS headings like GENERAL / PRODUCTS / EXECUTION:
+            // treat as a "new bucket" -> reset deeper levels so A starts back at A
+            // but do not print a prefix on the heading itself
+            if (isAllCapsHeading && level == 1)
+            {
+                ResetDeeperLevels(counters, 1);  // resets 2..8
+                return "";
+            }
+
+            // Level 1: only show PART prefix for actual PART lines
+            if (level == 1)
+            {
+                if (!isPartLine)
+                    return "";
+
+                counters[1]++;               // PART number
+                ResetDeeperLevels(counters, 1);
+                return $"PART {counters[1]} ";
+            }
+
+            // Levels 2..8: increment current level and reset deeper levels
+            counters[level]++;
+            ResetDeeperLevels(counters, level);
+
+            return level switch
+            {
+                2 => $"{ToAlpha(counters[2], upper: true)}. ",
+                3 => $"{ToAlpha(counters[3], upper: false)}. ",
+                4 => $"{counters[4]}. ",
+                5 => $"{ToAlpha(counters[5], upper: false)}. ",
+                6 => $"{counters[6]}. ",
+                7 => $"{ToAlpha(counters[7], upper: false)}. ",
+                8 => $"{counters[8]}. ",
+                _ => ""
+            };
+        }
+
+
+
+        private static void EnsureCounterKeys(Dictionary<int, int> counters)
+        {
+            for (int i = 1; i <= 8; i++)
+                if (!counters.ContainsKey(i)) counters[i] = 0;
+        }
+        private static string ToAlpha(int n, bool upper)
+        {
+            n = Math.Max(1, n);
+            var sb = new StringBuilder();
+            while (n > 0)
+            {
+                n--;
+                sb.Insert(0, (char)('A' + (n % 26)));
+                n /= 26;
+            }
+            var s = sb.ToString();
+            return upper ? s : s.ToLowerInvariant();
+        }
+
+
+        private static string ToRoman(int n)
+        {
+            var map = new (int v, string s)[]
+            {
+        (1000,"M"),(900,"CM"),(500,"D"),(400,"CD"),
+        (100,"C"),(90,"XC"),(50,"L"),(40,"XL"),
+        (10,"X"),(9,"IX"),(5,"V"),(4,"IV"),(1,"I")
+            };
+
+            var sb = new StringBuilder();
+            foreach (var (v, s) in map)
+                while (n >= v) { sb.Append(s); n -= v; }
+
+            return sb.ToString();
+        }
+
+
 
         private static void AppendLine(StringBuilder sb, string line)
         {

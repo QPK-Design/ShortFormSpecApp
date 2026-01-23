@@ -131,6 +131,7 @@ namespace ShortFormSpecApp
 
         public string GetName() => "Short Form Spec External Event Handler";
 
+        
         private static List<TextRange> GetParagraphRanges(string full, bool includeEmpty = false)
         {
             var ranges = new List<TextRange>();
