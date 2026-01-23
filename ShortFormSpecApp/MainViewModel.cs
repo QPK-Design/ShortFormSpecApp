@@ -52,6 +52,43 @@ namespace ShortFormSpecApp
             }
         }
 
+        private string _textBoxWidthFt = "2.5";   // default ~30"
+        public string TextBoxWidthFt
+        {
+            get => _textBoxWidthFt;
+            set { _textBoxWidthFt = value; OnPropertyChanged(); RaiseButtons(); }
+        }
+
+        private string _pageHeightFt = "7.5";     // default-ish usable vertical stack height
+        public string PageHeightFt
+        {
+            get => _pageHeightFt;
+            set { _pageHeightFt = value; OnPropertyChanged(); RaiseButtons(); }
+        }
+
+        public bool TryGetTextBoxWidth(out double widthFt)
+            => TryParsePositiveDouble(TextBoxWidthFt, out widthFt);
+
+        public bool TryGetPageHeight(out double heightFt)
+            => TryParsePositiveDouble(PageHeightFt, out heightFt);
+
+        private static bool TryParsePositiveDouble(string s, out double v)
+        {
+            v = 0;
+            if (string.IsNullOrWhiteSpace(s)) return false;
+
+            // allow both "2.5" and "2,5" depending on locale
+            if (!double.TryParse(s, out v))
+            {
+                if (!double.TryParse(s.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out v))
+                    return false;
+            }
+
+            return v > 0;
+        }
+
+
         private ViewSheet _selectedSheet;
         public ViewSheet SelectedSheet
         {
@@ -70,6 +107,7 @@ namespace ShortFormSpecApp
         // Sidebar navigation commands
         public RelayCommand SelectSingleModeCommand { get; }
         public RelayCommand SelectMultiModeCommand { get; }
+
 
         public MainViewModel(UIDocument uidoc, ExternalEvent externalEvent, ShortFormSpecExternalEventHandler handler)
         {
@@ -96,10 +134,16 @@ namespace ShortFormSpecApp
         }
 
         private bool CanPlaceSingle()
-            => !string.IsNullOrWhiteSpace(WordFilePath) && SelectedSheet != null;
+            => !string.IsNullOrWhiteSpace(WordFilePath)
+               && SelectedSheet != null
+               && TryGetTextBoxWidth(out _)
+               && TryGetPageHeight(out _);
 
         private bool CanPlaceMulti()
-            => !string.IsNullOrWhiteSpace(FolderPath) && SelectedSheet != null;
+            => !string.IsNullOrWhiteSpace(FolderPath)
+               && SelectedSheet != null
+               && TryGetTextBoxWidth(out _)
+               && TryGetPageHeight(out _);
 
         private void RaiseButtons()
         {
@@ -109,13 +153,15 @@ namespace ShortFormSpecApp
 
         private void RaisePlaceRequest()
         {
-            // Populate handler request
             _handler.WordPath = WordFilePath;
             _handler.TargetSheetId = SelectedSheet.Id;
 
-            // Invoke Revit-safe action
+            if (TryGetTextBoxWidth(out double w)) _handler.WrapWidthFt = w;
+            if (TryGetPageHeight(out double h)) _handler.PageHeightFt = h;
+
             _externalEvent.Raise();
         }
+
 
         /// <summary>
         /// Step 1: UI only. This is a placeholder so the button is wired.

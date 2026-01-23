@@ -250,6 +250,42 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
 
+                            <Border Margin="0,10,0,0"
+        Padding="12"
+        BorderBrush="#E2E2E2"
+        BorderThickness="1"
+        CornerRadius="10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Text Box Width (ft)" FontWeight="SemiBold"/>
+                                        <TextBox Height="28"
+                                            Margin="0,6,0,0"
+                                            Text="{Binding TextBoxWidthFt, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock Text="Example: 2.5 = 30 in"
+                                           FontSize="10"
+                                           Foreground="#777"
+                                           Margin="0,4,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Page Height (ft)" FontWeight="SemiBold"/>
+                                        <TextBox Height="28"
+                                            Margin="0,6,0,0"
+                                            Text="{Binding PageHeightFt, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock Text="Used for stacking multiple blocks"
+                                           FontSize="10"
+                                           Foreground="#777"
+                                           Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <!-- Actions -->
                             <StackPanel Grid.Row="8"
                                         Orientation="Horizontal"
@@ -333,6 +369,42 @@
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
+
+                            <Border Margin="0,10,0,0"
+        Padding="12"
+        BorderBrush="#E2E2E2"
+        BorderThickness="1"
+        CornerRadius="10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Text Box Width (ft)" FontWeight="SemiBold"/>
+                                        <TextBox Height="28"
+                                         Margin="0,6,0,0"
+                                         Text="{Binding TextBoxWidthFt, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock Text="Example: 2.5 = 30 in"
+                                           FontSize="10"
+                                           Foreground="#777"
+                                           Margin="0,4,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Page Height (ft)" FontWeight="SemiBold"/>
+                                        <TextBox Height="28"
+                                             Margin="0,6,0,0"
+                                             Text="{Binding PageHeightFt, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock Text="Used for stacking multiple blocks"
+                                           FontSize="10"
+                                           Foreground="#777"
+                                           Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
                             <!-- Actions -->
                             <StackPanel Grid.Row="8"

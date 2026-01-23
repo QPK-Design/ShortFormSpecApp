@@ -10,6 +10,8 @@ namespace ShortFormSpecApp
     {
         public string WordPath { get; set; }
         public ElementId TargetSheetId { get; set; } = ElementId.InvalidElementId;
+        public double WrapWidthFt { get; set; } = 2.5;
+        public double PageHeightFt { get; set; } = 7.5;
 
         public void Execute(UIApplication app)
         {
@@ -62,7 +64,7 @@ namespace ShortFormSpecApp
 
                     // Location + width (tweak later)
                     XYZ insertionPoint = new XYZ(0.5, 0.5, 0);  // feet
-                    double wrapWidth = 2.5;                     // feet (~30") adjust to your titleblock
+                    double wrapWidth = WrapWidthFt > 0 ? WrapWidthFt : 2.5;
 
                     var opts = new TextNoteOptions(textTypeId)
                     {
