@@ -7,7 +7,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Data;
-using System.Windows.Input;
 
 namespace ShortFormSpecApp
 {
@@ -20,11 +19,25 @@ namespace ShortFormSpecApp
         public ObservableCollection<ViewSheet> Sheets { get; } = new();
         public ICollectionView FilteredSheetsView { get; }
 
+        private SpecMode _currentMode = SpecMode.Single;
+        public SpecMode CurrentMode
+        {
+            get => _currentMode;
+            set { _currentMode = value; OnPropertyChanged(); }
+        }
+
         private string _wordFilePath = "";
         public string WordFilePath
         {
             get => _wordFilePath;
             set { _wordFilePath = value; OnPropertyChanged(); RaiseButtons(); }
+        }
+
+        private string _folderPath = "";
+        public string FolderPath
+        {
+            get => _folderPath;
+            set { _folderPath = value; OnPropertyChanged(); RaiseButtons(); }
         }
 
         private string _sheetSearchText = "";
@@ -46,8 +59,17 @@ namespace ShortFormSpecApp
             set { _selectedSheet = value; OnPropertyChanged(); RaiseButtons(); }
         }
 
+        // Existing single-doc commands
         public RelayCommand BrowseWordCommand { get; }
         public RelayCommand PlaceCommand { get; }
+
+        // New multi-doc commands (step 1 = UI only)
+        public RelayCommand BrowseFolderCommand { get; }
+        public RelayCommand PlaceAllCommand { get; }
+
+        // Sidebar navigation commands
+        public RelayCommand SelectSingleModeCommand { get; }
+        public RelayCommand SelectMultiModeCommand { get; }
 
         public MainViewModel(UIDocument uidoc, ExternalEvent externalEvent, ShortFormSpecExternalEventHandler handler)
         {
@@ -60,16 +82,29 @@ namespace ShortFormSpecApp
             FilteredSheetsView = CollectionViewSource.GetDefaultView(Sheets);
             FilteredSheetsView.Filter = FilterSheet;
 
+            // Mode switching
+            SelectSingleModeCommand = new RelayCommand(_ => CurrentMode = SpecMode.Single);
+            SelectMultiModeCommand = new RelayCommand(_ => CurrentMode = SpecMode.Multi);
+
+            // Single-doc
             BrowseWordCommand = new RelayCommand(_ => BrowseWordFile());
-            PlaceCommand = new RelayCommand(_ => RaisePlaceRequest(), _ => CanPlace());
+            PlaceCommand = new RelayCommand(_ => RaisePlaceRequest(), _ => CanPlaceSingle());
+
+            // Multi-doc (step 1 placeholder)
+            BrowseFolderCommand = new RelayCommand(_ => BrowseFolder());
+            PlaceAllCommand = new RelayCommand(_ => RaisePlaceAllRequest_Placeholder(), _ => CanPlaceMulti());
         }
 
-        private bool CanPlace()
+        private bool CanPlaceSingle()
             => !string.IsNullOrWhiteSpace(WordFilePath) && SelectedSheet != null;
+
+        private bool CanPlaceMulti()
+            => !string.IsNullOrWhiteSpace(FolderPath) && SelectedSheet != null;
 
         private void RaiseButtons()
         {
             PlaceCommand?.RaiseCanExecuteChanged();
+            PlaceAllCommand?.RaiseCanExecuteChanged();
         }
 
         private void RaisePlaceRequest()
@@ -80,6 +115,18 @@ namespace ShortFormSpecApp
 
             // Invoke Revit-safe action
             _externalEvent.Raise();
+        }
+
+        /// <summary>
+        /// Step 1: UI only. This is a placeholder so the button is wired.
+        /// Step 2: we'll add a new handler mode + loop through docx files in FolderPath.
+        /// </summary>
+        private void RaisePlaceAllRequest_Placeholder()
+        {
+            Autodesk.Revit.UI.TaskDialog.Show(
+                "Multiple Spec to Revit",
+                "Step 1 complete: UI is wired.\n\nNext step: implement folder scan (*.docx) + placing on sheet."
+            );
         }
 
         private void LoadSheets()
@@ -124,6 +171,23 @@ namespace ShortFormSpecApp
             if (ofd.ShowDialog() == true)
                 WordFilePath = ofd.FileName;
         }
+
+        private void BrowseFolder()
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Select any file in the spec folder",
+                Filter = "Word Documents (*.docx)|*.docx",
+                Multiselect = false,
+                CheckFileExists = true
+            };
+
+            if (dlg.ShowDialog() == true)
+            {
+                FolderPath = System.IO.Path.GetDirectoryName(dlg.FileName);
+            }
+        }
+
 
         public event PropertyChangedEventHandler PropertyChanged;
         private void OnPropertyChanged([CallerMemberName] string name = null)
