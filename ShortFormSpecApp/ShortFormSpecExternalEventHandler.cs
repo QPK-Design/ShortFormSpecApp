@@ -1,16 +1,27 @@
 ﻿using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ShortFormSpecApp
 {
+    /// <summary>
+    /// SINGLE-SPEC handler (line-based column breaks).
+    /// - Reads DOCX via DocxSpecParser.Parse(WordPath)
+    /// - Estimates how many wrapped lines fit within PageHeightFt based on the active TextNoteType TEXT_SIZE
+    /// - Creates as many TextNotes (columns) as needed
+    /// - Offsets each new column by (wrapWidth + 1/4")
+    /// </summary>
     public class ShortFormSpecExternalEventHandler : IExternalEventHandler
     {
         public string WordPath { get; set; }
         public ElementId TargetSheetId { get; set; } = ElementId.InvalidElementId;
+
+        // Wrap width in feet (Revit internal length)
         public double WrapWidthFt { get; set; } = 2.5;
+
+        // Page height in feet (Revit internal length)
         public double PageHeightFt { get; set; } = 7.5;
 
         public void Execute(UIApplication app)
@@ -34,7 +45,7 @@ namespace ShortFormSpecApp
                 }
 
                 ParsedSpec parsed = DocxSpecParser.Parse(WordPath);
-                if (parsed == null || string.IsNullOrWhiteSpace(parsed.Text))
+                if (parsed == null || string.IsNullOrWhiteSpace(parsed.Text) || parsed.Paragraphs == null || parsed.Paragraphs.Count == 0)
                 {
                     TaskDialog.Show("Short Form Spec", "The selected DOCX contained no readable text.");
                     return;
@@ -64,9 +75,11 @@ namespace ShortFormSpecApp
                     XYZ basePoint = new XYZ(0.5, 0.5, 0);   // feet
                     double wrapWidth = WrapWidthFt > 0 ? WrapWidthFt : 2.5;
                     double pageHeight = PageHeightFt > 0 ? PageHeightFt : 7.5;
-                    double colGapFt = 0.25 / 12.0;          // 1/4" gap
 
-                    // Build paragraph strings
+                    // 1/4" gap between columns
+                    double colGapFt = 0.25 / 12.0;
+
+                    // Build paragraph strings in the same order as parsed.Paragraphs
                     var paraTexts = parsed.Paragraphs
                         .Select(p =>
                             (p.Length > 0 &&
@@ -77,7 +90,6 @@ namespace ShortFormSpecApp
                         .ToList();
 
                     // --- LINE-BASED COLUMN BREAK LOGIC (replaces bounding-box fit) ---
-
                     double wrapWidthIn = wrapWidth * 12.0;
                     double pageHeightIn = pageHeight * 12.0;
 
@@ -96,7 +108,6 @@ namespace ShortFormSpecApp
                     while (paraIndex < paraTexts.Count)
                     {
                         int start = paraIndex;
-                        int usedLines = 0;
 
                         while (paraIndex < paraTexts.Count)
                         {
@@ -107,20 +118,20 @@ namespace ShortFormSpecApp
                             int estLines = EstimateWrappedLines(candidateText, wrapWidthIn);
 
                             if (estLines > maxLines && paraIndex > start)
-                                break;
+                                break; // previous set fits best
 
                             if (estLines > maxLines && paraIndex == start)
                             {
-                                // Single paragraph too tall — still place it
+                                // Even a single paragraph is "too tall" by estimate—still place it so we don't infinite-loop.
                                 paraIndex++;
                                 break;
                             }
 
-                            usedLines = estLines;
                             paraIndex++;
                         }
 
                         int count = paraIndex - start;
+                        if (count < 1) count = 1;
 
                         CreateFormattedNote(
                             doc, sheet, textTypeId, opts,
@@ -128,12 +139,8 @@ namespace ShortFormSpecApp
                             paraTexts, parsed, start, count);
 
                         // Move to next column: width + 1/4"
-                        colPoint = new XYZ(
-                            colPoint.X + wrapWidth + colGapFt,
-                            colPoint.Y,
-                            0);
+                        colPoint = new XYZ(colPoint.X + wrapWidth + colGapFt, colPoint.Y, 0);
                     }
-
 
                     t.Commit();
                 }
@@ -144,84 +151,7 @@ namespace ShortFormSpecApp
             }
         }
 
-        // ---------------- COLUMN FIT LOGIC ----------------
-
-        private static int FindMaxParagraphsThatFit(
-            Document doc,
-            ViewSheet sheet,
-            ElementId textTypeId,
-            TextNoteOptions opts,
-            XYZ insertionPoint,
-            double wrapWidth,
-            double maxHeightFt,
-            List<string> paraTexts,
-            ParsedSpec parsed,
-            int startParaIndex)
-        {
-            int remaining = paraTexts.Count - startParaIndex;
-            if (remaining <= 0) return 0;
-
-            if (Fits(doc, sheet, textTypeId, opts, insertionPoint,
-                     wrapWidth, maxHeightFt,
-                     paraTexts, parsed, startParaIndex, remaining))
-                return remaining;
-
-            int lo = 1, hi = remaining, best = 0;
-
-            while (lo <= hi)
-            {
-                int mid = (lo + hi) / 2;
-                if (Fits(doc, sheet, textTypeId, opts, insertionPoint,
-                         wrapWidth, maxHeightFt,
-                         paraTexts, parsed, startParaIndex, mid))
-                {
-                    best = mid;
-                    lo = mid + 1;
-                }
-                else
-                {
-                    hi = mid - 1;
-                }
-            }
-
-            return best;
-        }
-
-        private static bool Fits(
-            Document doc,
-            ViewSheet sheet,
-            ElementId textTypeId,
-            TextNoteOptions opts,
-            XYZ insertionPoint,
-            double wrapWidth,
-            double maxHeightFt,
-            List<string> paraTexts,
-            ParsedSpec parsed,
-            int startParaIndex,
-            int count)
-        {
-            TextNote temp = null;
-            try
-            {
-                temp = CreateFormattedNote(
-                    doc, sheet, textTypeId, opts,
-                    insertionPoint, wrapWidth,
-                    paraTexts, parsed, startParaIndex, count);
-
-                BoundingBoxXYZ bb = temp.get_BoundingBox(sheet);
-                if (bb == null) return true;
-
-                double height = bb.Max.Y - bb.Min.Y;
-                return height <= maxHeightFt;
-            }
-            finally
-            {
-                if (temp != null)
-                    doc.Delete(temp.Id);
-            }
-        }
-
-        // ---------------- NOTE CREATION ----------------
+        // ---------------- NOTE CREATION + FORMATTING ----------------
 
         private static TextNote CreateFormattedNote(
             Document doc,
@@ -235,44 +165,58 @@ namespace ShortFormSpecApp
             int startParaIndex,
             int count)
         {
-            string text = string.Join(
-                "\r",
-                paraTexts.Skip(startParaIndex).Take(count))
+            // Build this column's text (\r = paragraph break in Revit text notes)
+            string text = string.Join("\r", paraTexts.Skip(startParaIndex).Take(count))
                 .Trim('\r', '\n');
 
-            TextNote note = TextNote.Create(
-                doc, sheet.Id,
-                insertionPoint,
-                wrapWidth,
-                text,
-                opts);
+            TextNote note = TextNote.Create(doc, sheet.Id, insertionPoint, wrapWidth, text, opts);
+
+            ApplyFormattingSafely(note, parsed, startParaIndex, count);
+
+            return note;
+        }
+
+        private static void ApplyFormattingSafely(TextNote note, ParsedSpec parsed, int startParaIndex, int count)
+        {
+            if (note == null || parsed?.Paragraphs == null || parsed.Paragraphs.Count == 0)
+                return;
 
             FormattedText ft = note.GetFormattedText();
-            string full = ft.GetPlainText();
+            string full = ft.GetPlainText() ?? "";
 
-            var ranges = GetParagraphRanges(full);
-            int localCount = Math.Min(
-                count,
+            // Paragraph ranges from Revit’s actual text
+            var ranges = GetParagraphRanges(full, includeEmpty: false);
+
+            int localCount = Math.Min(count,
                 Math.Min(parsed.Paragraphs.Count - startParaIndex, ranges.Count));
+
+            // Revit has a max indent level; clamp to avoid:
+            // Autodesk.Revit.Exceptions.ArgumentException: This level is too large to set on a paragraph.
+            const int MAX_REVT_INDENT_LEVEL = 7;
 
             for (int i = 0; i < localCount; i++)
             {
                 var meta = parsed.Paragraphs[startParaIndex + i];
                 var range = ranges[i];
 
-                ft.SetIndentLevel(range, Math.Max(0, meta.IndentLevel));
+                int indent = Math.Max(0, meta.IndentLevel);
+                if (indent > MAX_REVT_INDENT_LEVEL)
+                    indent = MAX_REVT_INDENT_LEVEL;
+
+                try { ft.SetIndentLevel(range, indent); } catch { /* ignore */ }
 
                 if (meta.Style == SpecStyle.SectionTitle ||
                     meta.Style == SpecStyle.PartTitle ||
                     meta.Style == SpecStyle.MajorHeading)
                 {
-                    ft.SetBoldStatus(range, true);
+                    try { ft.SetBoldStatus(range, true); } catch { /* ignore */ }
                 }
             }
 
             note.SetFormattedText(ft);
-            return note;
         }
+
+        // ---------------- LINE ESTIMATION HELPERS ----------------
 
         private static double GetTextSizeInches(Document doc, ElementId textTypeId)
         {
@@ -313,33 +257,33 @@ namespace ShortFormSpecApp
             return Math.Max(1, lines);
         }
 
+        // ---------------- PARAGRAPH RANGE HELPERS ----------------
 
-        // ---------------- PARAGRAPH HELPERS ----------------
-
-        private static List<TextRange> GetParagraphRanges(string full)
+        private static List<TextRange> GetParagraphRanges(string full, bool includeEmpty = false)
         {
             var ranges = new List<TextRange>();
-            if (string.IsNullOrEmpty(full)) return ranges;
+            if (full == null) return ranges;
 
             int start = 0;
 
             for (int i = 0; i <= full.Length; i++)
             {
-                bool atEnd = i == full.Length;
-                bool atBreak = !atEnd && full[i] == '\r';
+                bool atEnd = (i == full.Length);
+                bool atBreak = (!atEnd && full[i] == '\r');
 
                 if (atEnd || atBreak)
                 {
-                    int len = i - start;
-                    if (len > 0)
+                    int len = i - start; // paragraph text length (excluding \r)
+                    if (includeEmpty || len > 0)
                         ranges.Add(new TextRange(start, len));
-                    start = i + 1;
+
+                    start = i + 1; // skip the \r
                 }
             }
 
             return ranges;
         }
 
-        public string GetName() => "Short Form Spec External Event Handler";
+        public string GetName() => "Short Form Spec External Event Handler (Single)";
     }
 }

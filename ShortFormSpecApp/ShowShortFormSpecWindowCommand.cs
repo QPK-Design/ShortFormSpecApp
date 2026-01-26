@@ -9,8 +9,14 @@ namespace ShortFormSpecApp
     public class ShowShortFormSpecWindowCommand : IExternalCommand
     {
         private static MainWindow _window;
-        private static ShortFormSpecExternalEventHandler _handler;
-        private static ExternalEvent _externalEvent;
+
+        // SINGLE
+        private static ShortFormSpecExternalEventHandler _singleHandler;
+        private static ExternalEvent _singleEvent;
+
+        // MULTI
+        private static MultiSpecExternalEventHandler _multiHandler;
+        private static ExternalEvent _multiEvent;
 
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
@@ -21,10 +27,13 @@ namespace ShortFormSpecApp
 
                 if (_window == null || !_window.IsLoaded)
                 {
-                    _handler = new ShortFormSpecExternalEventHandler();
-                    _externalEvent = ExternalEvent.Create(_handler);
+                    _singleHandler = new ShortFormSpecExternalEventHandler();
+                    _singleEvent = ExternalEvent.Create(_singleHandler);
 
-                    var vm = new MainViewModel(uidoc, _externalEvent, _handler);
+                    _multiHandler = new MultiSpecExternalEventHandler();
+                    _multiEvent = ExternalEvent.Create(_multiHandler);
+
+                    var vm = new MainViewModel(uidoc, _singleEvent, _singleHandler, _multiEvent, _multiHandler);
 
                     _window = new MainWindow
                     {
@@ -34,17 +43,19 @@ namespace ShortFormSpecApp
 
                     _window.Closed += (s, e) =>
                     {
-                        // allow reopening cleanly
                         _window = null;
-                        _externalEvent = null;
-                        _handler = null;
+
+                        _singleEvent = null;
+                        _singleHandler = null;
+
+                        _multiEvent = null;
+                        _multiHandler = null;
                     };
 
-                    _window.Show(); // MODELSS ✅
+                    _window.Show(); // MODELESS ✅
                 }
                 else
                 {
-                    // If already open, bring it to front
                     _window.Activate();
                 }
 
