@@ -48,19 +48,13 @@ namespace ShortFormSpecApp
             {
                 _sheetSearchText = value;
                 OnPropertyChanged();
-                FilteredSheetsView.Refresh();
+                ApplySheetFilter();
             }
         }
 
         // -------------------
         // Text box width
         // -------------------
-        private string _textBoxWidthFt = "2";
-        public string TextBoxWidthFt
-        {
-            get => _textBoxWidthFt;
-            set { _textBoxWidthFt = value; OnPropertyChanged(); RaiseButtons(); }
-        }
 
         private string _textBoxWidthIn = "6";
         public string TextBoxWidthIn
@@ -72,12 +66,6 @@ namespace ShortFormSpecApp
         // -------------------
         // Page height
         // -------------------
-        private string _pageHeightFt = "7";
-        public string PageHeightFt
-        {
-            get => _pageHeightFt;
-            set { _pageHeightFt = value; OnPropertyChanged(); RaiseButtons(); }
-        }
 
         private string _pageHeightIn = "6";
         public string PageHeightIn
@@ -85,33 +73,6 @@ namespace ShortFormSpecApp
             get => _pageHeightIn;
             set { _pageHeightIn = value; OnPropertyChanged(); RaiseButtons(); }
         }
-
-        public bool TryGetTextBoxWidthFt(out double widthFt)
-            => TryParseFeetAndInches(TextBoxWidthFt, TextBoxWidthIn, out widthFt);
-
-        public bool TryGetPageHeightFt(out double heightFt)
-            => TryParseFeetAndInches(PageHeightFt, PageHeightIn, out heightFt);
-
-        private static bool TryParseFeetAndInches(string ftStr, string inStr, out double valueFt)
-        {
-            valueFt = 0;
-
-            if (!double.TryParse(ftStr, out double ft)) return false;
-            if (!double.TryParse(inStr, out double inch)) return false;
-
-            if (ft < 0 || inch < 0) return false;
-
-            valueFt = ft + inch / 12.0;
-            return valueFt > 0;
-        }
-
-
-
-        public bool TryGetTextBoxWidth(out double widthFt)
-            => TryParsePositiveDouble(TextBoxWidthFt, out widthFt);
-
-        public bool TryGetPageHeight(out double heightFt)
-            => TryParsePositiveDouble(PageHeightFt, out heightFt);
 
         private static bool TryParsePositiveDouble(string s, out double v)
         {
@@ -128,6 +89,44 @@ namespace ShortFormSpecApp
 
             return v > 0;
         }
+
+        private void ApplySheetFilter()
+        {
+            FilteredSheetsView?.Refresh();
+
+            // If the selected sheet is filtered out, pick the first visible sheet
+            if (FilteredSheetsView == null) return;
+
+            var visible = FilteredSheetsView.Cast<ViewSheet>().ToList();
+            if (visible.Count == 0)
+            {
+                SelectedSheet = null;
+                return;
+            }
+
+            if (SelectedSheet == null || !visible.Contains(SelectedSheet))
+                SelectedSheet = visible[0];
+        }
+
+
+        // Converts the inches-only UI inputs into feet (Revit internal units expectation in your handler)
+        private bool TryGetTextBoxWidthFt(out double widthFt)
+            => TryParsePositiveDoubleToFeet(TextBoxWidthIn, out widthFt);
+
+        private bool TryGetPageHeightFt(out double heightFt)
+            => TryParsePositiveDoubleToFeet(PageHeightIn, out heightFt);
+
+        private static bool TryParsePositiveDoubleToFeet(string inchesStr, out double valueFt)
+        {
+            valueFt = 0;
+
+            if (!TryParsePositiveDouble(inchesStr, out double inches))
+                return false;
+
+            valueFt = inches / 12.0;
+            return valueFt > 0;
+        }
+
 
 
         private ViewSheet _selectedSheet;
@@ -156,10 +155,15 @@ namespace ShortFormSpecApp
             _externalEvent = externalEvent;
             _handler = handler;
 
-            LoadSheets();
-
+            // Create the view FIRST
             FilteredSheetsView = CollectionViewSource.GetDefaultView(Sheets);
             FilteredSheetsView.Filter = FilterSheet;
+
+            // Now load sheets into the collection
+            LoadSheets();
+
+            // Ensure view + selection are consistent on startup
+            ApplySheetFilter();
 
             // Mode switching
             SelectSingleModeCommand = new RelayCommand(_ => CurrentMode = SpecMode.Single);
@@ -169,10 +173,11 @@ namespace ShortFormSpecApp
             BrowseWordCommand = new RelayCommand(_ => BrowseWordFile());
             PlaceCommand = new RelayCommand(_ => RaisePlaceRequest(), _ => CanPlaceSingle());
 
-            // Multi-doc (step 1 placeholder)
+            // Multi-doc
             BrowseFolderCommand = new RelayCommand(_ => BrowseFolder());
             PlaceAllCommand = new RelayCommand(_ => RaisePlaceAllRequest_Placeholder(), _ => CanPlaceMulti());
         }
+
 
         private bool CanPlaceSingle()
             => !string.IsNullOrWhiteSpace(WordFilePath)
@@ -185,6 +190,7 @@ namespace ShortFormSpecApp
                && SelectedSheet != null
                && TryGetTextBoxWidthFt(out _)
                && TryGetPageHeightFt(out _);
+
 
 
         private void RaiseButtons()
