@@ -100,11 +100,11 @@
                                     <Setter.Value>
                                         <ControlTemplate TargetType="Button">
                                             <Border x:Name="bd"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="10"
-                                    Padding="6">
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="10"
+                                                Padding="6">
                                                 <ContentPresenter HorizontalAlignment="Center"
                                                   VerticalAlignment="Center"/>
                                             </Border>
@@ -132,12 +132,12 @@
                             <Viewbox Width="28" Height="28" Margin="0,2,0,2">
                                 <Grid>
                                     <Path Fill="#333"
-                          Opacity="0.35"
-                          Data="M6,3 L17,3 C18.104,3 19,3.896 19,5 L19,19 C19,20.104 18.104,21 17,21 L6,21 C4.896,21 4,20.104 4,19 L4,5 C4,3.896 4.896,3 6,3 Z"/>
+                                      Opacity="0.35"
+                                      Data="M6,3 L17,3 C18.104,3 19,3.896 19,5 L19,19 C19,20.104 18.104,21 17,21 L6,21 C4.896,21 4,20.104 4,19 L4,5 C4,3.896 4.896,3 6,3 Z"/>
                                     <Path Fill="#333"
-                          Data="M7,2 L18,2 C19.104,2 20,2.896 20,4 L20,18 C20,19.104 19.104,20 18,20 L7,20 C5.896,20 5,19.104 5,18 L5,4 C5,2.896 5.896,2 7,2 Z"/>
+                                        Data="M7,2 L18,2 C19.104,2 20,2.896 20,4 L20,18 C20,19.104 19.104,20 18,20 L7,20 C5.896,20 5,19.104 5,18 L5,4 C5,2.896 5.896,2 7,2 Z"/>
                                     <Path Fill="#FFF"
-                          Data="M8,6 L17,6 L17,7.5 L8,7.5 Z M8,9.5 L17,9.5 L17,11 L8,11 Z M8,13 L14,13 L14,14.5 L8,14.5 Z"/>
+                                        Data="M8,6 L17,6 L17,7.5 L8,7.5 Z M8,9.5 L17,9.5 L17,11 L8,11 Z M8,13 L14,13 L14,14.5 L8,14.5 Z"/>
                                 </Grid>
                             </Viewbox>
                             <TextBlock Text="Multi"
@@ -267,9 +267,6 @@
                         </Grid>
                     </DataTemplate>
 
-
-                    <!-- ========== MULTI PAGE ========== -->
-                    <!-- ========== MULTI PAGE ========== -->
                     <DataTemplate x:Key="MultiPage">
                         <Grid>
                             <Grid.RowDefinitions>
@@ -277,6 +274,7 @@
                                 <!-- 0 Title -->
                                 <RowDefinition Height="10"/>
                                 <!-- 1 Spacer -->
+
                                 <RowDefinition Height="Auto"/>
                                 <!-- 2 Folder -->
                                 <RowDefinition Height="10"/>
@@ -295,6 +293,7 @@
                                 <!-- 8 Sheet search -->
                                 <RowDefinition Height="10"/>
                                 <!-- 9 Spacer -->
+
                                 <RowDefinition Height="Auto"/>
                                 <!-- 10 Sheet dropdown -->
                                 <RowDefinition Height="10"/>
@@ -303,15 +302,16 @@
                                 <RowDefinition Height="Auto"/>
                                 <!-- 12 Placement settings -->
                                 <RowDefinition Height="*"/>
-                                <!-- 13 Spacer -->
+                                <!-- 13 Filler -->
                                 <RowDefinition Height="Auto"/>
                                 <!-- 14 Actions -->
                             </Grid.RowDefinitions>
 
+                            <!-- Title -->
                             <TextBlock Grid.Row="0"
-                   Text="Multiple Spec to Revit"
-                   FontSize="18"
-                   FontWeight="Bold"/>
+                               Text="Multiple Spec to Revit"
+                               FontSize="18"
+                               FontWeight="Bold"/>
 
                             <!-- Folder -->
                             <TextBlock Grid.Row="2" Text="Spec folder:" FontWeight="SemiBold"/>
@@ -320,21 +320,22 @@
                                     <ColumnDefinition/>
                                     <ColumnDefinition Width="120"/>
                                 </Grid.ColumnDefinitions>
+
                                 <TextBox Height="28"
                                     Text="{Binding FolderPath, UpdateSourceTrigger=PropertyChanged}"/>
                             </Grid>
 
                             <!-- Preview -->
                             <TextBlock Grid.Row="4"
-                   Text="Specifications found:"
-                   FontWeight="SemiBold"/>
+                               Text="Specifications found:"
+                               FontWeight="SemiBold"/>
 
                             <Border Grid.Row="5"
-                BorderBrush="#E2E2E2"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="6"
-                Height="140">
+                                BorderBrush="#E2E2E2"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="6"
+                                Height="140">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <ItemsControl ItemsSource="{Binding FoundSpecFiles}">
                                         <ItemsControl.ItemTemplate>
@@ -346,60 +347,94 @@
                                 </ScrollViewer>
                             </Border>
 
-                            <TextBlock Grid.Row="6"
-                   Margin="0,6,0,0"
-                   Foreground="#666"
-                   Text="{Binding FoundSpecCountText}"/>
+                            <Grid Grid.Row="6" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
 
+                                <TextBlock Grid.Column="0"
+                                   Foreground="#666"
+                                   Text="{Binding FoundSpecCountText}"/>
+
+                                <TextBlock Grid.Column="2"
+                                   Foreground="#666"
+                                   Text="{Binding EstimatedLayoutText}"/>
+                            </Grid>
                             <!-- Sheet search -->
                             <TextBlock Grid.Row="8" Text="Find sheet (partial text):" FontWeight="SemiBold"/>
                             <TextBox Grid.Row="8"
-                 Margin="0,22,0,0"
-                 Height="28"
-                 Text="{Binding SheetSearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                                Margin="0,22,0,0"
+                                Height="28"
+                                Text="{Binding SheetSearchText, UpdateSourceTrigger=PropertyChanged}"/>
 
                             <!-- Sheet dropdown -->
                             <TextBlock Grid.Row="10" Text="Select sheet:" FontWeight="SemiBold"/>
                             <ComboBox Grid.Row="10"
-                  Margin="0,22,0,0"
-                  Height="30"
-                  ItemsSource="{Binding FilteredSheetsView}"
-                  SelectedItem="{Binding SelectedSheet}"
-                  IsTextSearchEnabled="False">
+                              Margin="0,22,0,0"
+                              Height="30"
+                              ItemsSource="{Binding FilteredSheetsView}"
+                              SelectedItem="{Binding SelectedSheet}"
+                              IsTextSearchEnabled="False">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock>
-                        <Run Text="{Binding SheetNumber}"/>
-                        <Run Text=" - "/>
-                        <Run Text="{Binding Name}"/>
+                                            <Run Text="{Binding SheetNumber}"/>
+                                            <Run Text=" - "/>
+                                            <Run Text="{Binding Name}"/>
                                         </TextBlock>
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
 
-                            <!-- Placement settings -->
-                            <Border Grid.Row="12" Padding="12" BorderBrush="#E2E2E2" BorderThickness="1" CornerRadius="8">
+                            <!-- Placement settings (MOVED TO CORRECT ROW + INCHES ONLY) -->
+                            <Border Grid.Row="12"
+                                Margin="0,6,0,0"
+                                Padding="12"
+                                BorderBrush="#E2E2E2"
+                                BorderThickness="1"
+                                CornerRadius="8">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition/>
                                         <ColumnDefinition Width="16"/>
                                         <ColumnDefinition/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition/>
                                     </Grid.ColumnDefinitions>
 
+                                    <!-- Width -->
                                     <StackPanel>
                                         <TextBlock Text="Text Box Width (in)"/>
-                                        <TextBox Width="80" Height="26" Text="{Binding TextBoxWidthIn}"/>
+                                        <TextBox Width="80"
+                                             Height="26"
+                                             Text="{Binding TextBoxWidthIn, UpdateSourceTrigger=PropertyChanged}"/>
                                     </StackPanel>
 
+                                    <!-- Page Height -->
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Page Height (in)"/>
-                                        <TextBox Width="80" Height="26" Text="{Binding PageHeightIn}"/>
+                                        <TextBox Width="80"
+                                             Height="26"
+                                             Text="{Binding PageHeightIn, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </StackPanel>
+
+                                    <!-- Future use (placeholder) -->
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Page Width (in)"/>
+                                        <TextBox Width="80"
+                                             Height="26"
+                                             Text="{Binding PageWidthIn, UpdateSourceTrigger=PropertyChanged}"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
 
+
                             <!-- Actions -->
-                            <StackPanel Grid.Row="14" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <StackPanel Grid.Row="14"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right">
                                 <Button Content="Close" IsCancel="True"/>
                                 <Button Content="Place All DOCX"
                     Margin="8,0,0,0"
@@ -407,6 +442,7 @@
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
+
 
 
 

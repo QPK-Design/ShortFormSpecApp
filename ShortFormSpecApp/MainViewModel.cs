@@ -50,7 +50,9 @@ namespace ShortFormSpecApp
                 _folderPath = value;
                 OnPropertyChanged();
                 RaiseButtons();
+
                 ScanSpecFolderFromPath(_folderPath);
+                RecomputeLayoutEstimates();
             }
         }
 
@@ -70,19 +72,81 @@ namespace ShortFormSpecApp
         public string TextBoxWidthIn
         {
             get => _textBoxWidthIn;
-            set { _textBoxWidthIn = value; OnPropertyChanged(); RaiseButtons(); }
+            set
+            {
+                _textBoxWidthIn = value;
+                OnPropertyChanged();
+                RaiseButtons();
+                RecomputeLayoutEstimates();
+            }
         }
 
-        private string _pageHeightIn = "6";
+        private string _pageHeightIn = "30";
         public string PageHeightIn
         {
             get => _pageHeightIn;
-            set { _pageHeightIn = value; OnPropertyChanged(); RaiseButtons(); }
+            set
+            {
+                _pageHeightIn = value;
+                OnPropertyChanged();
+                RaiseButtons();
+                RecomputeLayoutEstimates();
+            }
+        }
+
+        // -------------------
+        // Multi page width (future use / placeholder)
+        // -------------------
+        private string _pageWidthIn = "36";
+        public string PageWidthIn
+        {
+            get => _pageWidthIn;
+            set
+            {
+                _pageWidthIn = value;
+                OnPropertyChanged();
+                RaiseButtons();
+                RecomputeLayoutEstimates(); // if you want estimates to update when width changes
+            }
         }
 
         public ObservableCollection<string> FoundSpecFiles { get; } = new();
 
         public int FoundSpecCount => FoundSpecFiles.Count;
+        // ---- estimates (multi preview) ----
+        private int _estimatedTotalLines;
+        public int EstimatedTotalLines
+        {
+            get => _estimatedTotalLines;
+            set { _estimatedTotalLines = value; OnPropertyChanged(); }
+        }
+
+        private int _estimatedColumnsRequired;
+        public int EstimatedColumnsRequired
+        {
+            get => _estimatedColumnsRequired;
+            set { _estimatedColumnsRequired = value; OnPropertyChanged(); }
+        }
+
+        private int _estimatedColumnsPerPage;
+        public int EstimatedColumnsPerPage
+        {
+            get => _estimatedColumnsPerPage;
+            set { _estimatedColumnsPerPage = value; OnPropertyChanged(); }
+        }
+
+        private int _estimatedPagesRequired;
+        public int EstimatedPagesRequired
+        {
+            get => _estimatedPagesRequired;
+            set { _estimatedPagesRequired = value; OnPropertyChanged(); }
+        }
+
+        public string EstimatedLayoutText =>
+            (FoundSpecFiles.Count == 0)
+                ? ""
+                : $"Est: {EstimatedColumnsRequired} cols • {EstimatedColumnsPerPage} cols/page • {EstimatedPagesRequired} pages";
+
         public string FoundSpecCountText => $"{FoundSpecCount} specifications to be imported.";
 
         private ViewSheet _selectedSheet;
@@ -175,11 +239,14 @@ namespace ShortFormSpecApp
             if (TryGetPageHeightFt(out double h))
                 _multiHandler.PageHeightFt = h;
 
-            // pass all files to multi handler (independent of single)
+            if (TryGetPageWidthFt(out double pw))
+                _multiHandler.PageWidthFt = pw;
+
             _multiHandler.BatchWordPaths = FoundSpecFiles.ToList();
 
             _multiEvent.Raise();
         }
+
 
         // --- sheets ---
 
@@ -236,6 +303,7 @@ namespace ShortFormSpecApp
         {
             OnPropertyChanged(nameof(FoundSpecCount));
             OnPropertyChanged(nameof(FoundSpecCountText));
+            OnPropertyChanged(nameof(EstimatedLayoutText));
             RaiseButtons();
         }
 
@@ -263,6 +331,95 @@ namespace ShortFormSpecApp
 
             RefreshFoundSpecCount();
         }
+
+        private void RecomputeLayoutEstimates()
+        {
+            // Reset defaults
+            EstimatedTotalLines = 0;
+            EstimatedColumnsRequired = 0;
+            EstimatedColumnsPerPage = 0;
+            EstimatedPagesRequired = 0;
+            OnPropertyChanged(nameof(EstimatedLayoutText));
+
+            if (FoundSpecFiles.Count == 0)
+                return;
+
+            // Need valid numeric inputs
+            if (!TryParsePositiveDouble(TextBoxWidthIn, out double wrapWidthIn)) return;
+            if (!TryParsePositiveDouble(PageHeightIn, out double pageHeightIn)) return;
+            if (!TryParsePositiveDouble(PageWidthIn, out double pageWidthIn)) return;
+
+            // --- constants / assumptions (preview only) ---
+
+            const double colGapIn = 0.25;        // 1/4" padding between columns
+            const double textSizeIn = 0.09375;   // fallback 3/32"
+            const double linePitchFactor = 1.2; // same heuristic as single handler
+
+            double linePitchIn = textSizeIn * linePitchFactor;
+
+            int maxLinesPerColumn = Math.Max(1, (int)Math.Floor(pageHeightIn / linePitchIn));
+
+            double colPitchIn = wrapWidthIn + colGapIn;
+            int colsPerPage = Math.Max(1, (int)Math.Floor(pageWidthIn / colPitchIn));
+
+            // Total wrapped lines across all docs (using same heuristic style as handler)
+            int totalLines = 0;
+
+            foreach (var path in FoundSpecFiles)
+            {
+                try
+                {
+                    var parsed = DocxSpecParser.Parse(path);
+                    string text = (parsed?.Text ?? "").Trim('\r', '\n');
+                    if (string.IsNullOrWhiteSpace(text)) continue;
+
+                    totalLines += EstimateWrappedLines(text, wrapWidthIn);
+                }
+                catch
+                {
+                    // ignore unreadable docx for preview
+                }
+            }
+
+            EstimatedTotalLines = totalLines;
+
+            int colsRequired = (totalLines <= 0)
+                ? 0
+                : (int)Math.Ceiling((double)totalLines / maxLinesPerColumn);
+
+            int pagesRequired = (colsRequired <= 0)
+                ? 0
+                : (int)Math.Ceiling((double)colsRequired / colsPerPage);
+
+            EstimatedColumnsRequired = colsRequired;
+            EstimatedColumnsPerPage = colsPerPage;
+            EstimatedPagesRequired = pagesRequired;
+
+            OnPropertyChanged(nameof(EstimatedLayoutText));
+        }
+
+        private static int EstimateWrappedLines(string text, double wrapWidthInches, double avgCharsPerInch = 10.0)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+
+            int charsPerLine = Math.Max(10, (int)Math.Floor(wrapWidthInches * avgCharsPerInch));
+            int lines = 0;
+
+            foreach (var para in text.Split('\r'))
+            {
+                var s = para ?? "";
+                if (s.Length == 0)
+                {
+                    lines += 1;
+                    continue;
+                }
+
+                lines += (int)Math.Ceiling((double)s.Length / charsPerLine);
+            }
+
+            return Math.Max(1, lines);
+        }
+
 
         private static IEnumerable<string> EnumerateDocxSkippingNotUsed(string root)
         {
@@ -313,6 +470,9 @@ namespace ShortFormSpecApp
 
         private bool TryGetPageHeightFt(out double heightFt)
             => TryParsePositiveDoubleToFeet(PageHeightIn, out heightFt);
+
+        private bool TryGetPageWidthFt(out double widthFt)
+            => TryParsePositiveDoubleToFeet(PageWidthIn, out widthFt);
 
         private static bool TryParsePositiveDoubleToFeet(string inchesStr, out double valueFt)
         {

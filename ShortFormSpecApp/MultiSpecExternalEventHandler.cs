@@ -8,9 +8,20 @@ using System.Linq;
 namespace ShortFormSpecApp
 {
     /// <summary>
-    /// MULTI-SPEC handler only.
-    /// Places one TextNote per spec (stacked vertically), and starts a new column if the next note would exceed PageHeightFt.
-    /// Uses the same docx parsing + formatting behavior as single (indent/bold), but runs independently.
+    /// MULTI-SPEC handler (SINGLE-style line-based columns, across many DOCX).
+    ///
+    /// Behavior:
+    /// - Reads each DOCX via DocxSpecParser.Parse(...)
+    /// - Treats the end of each DOCX as the end of a "spec section"
+    /// - Inserts 3 blank rows between specs
+    /// - Uses the SAME line-based column breaking logic as the single handler:
+    ///     * maxLines = floor(PageHeight / linePitch)
+    ///     * linePitch uses TextNoteType TEXT_SIZE * 1.2
+    ///     * columns advance by (wrapWidth + 1/4")
+    /// - Uses PageWidthFt to compute how many columns fit in one "page region"
+    /// - When columns exceed columns-per-page:
+    ///     * X resets back to left margin
+    ///     * Y moves down by (PageHeight + 1") to represent a new sheet region
     /// </summary>
     public class MultiSpecExternalEventHandler : IExternalEventHandler
     {
@@ -19,8 +30,11 @@ namespace ShortFormSpecApp
         // Wrap width in feet (Revit internal)
         public double WrapWidthFt { get; set; } = 2.5;
 
-        // Maximum column height (feet)
+        // Page height in feet (Revit internal)
         public double PageHeightFt { get; set; } = 7.5;
+
+        // Page width in feet (Revit internal) - used to compute columns-per-page
+        public double PageWidthFt { get; set; } = 3.0; // default 36" = 3'-0"
 
         // Files to import
         public IList<string> BatchWordPaths { get; set; } = new List<string>();
@@ -29,11 +43,11 @@ namespace ShortFormSpecApp
         public double LeftMarginFt { get; set; } = 0.5;
         public double TopMarginFt { get; set; } = 0.5;
 
-        // Gap between notes vertically (1/4")
-        public double VerticalGapFt { get; set; } = 0.25 / 12.0;
-
         // Gap between columns horizontally (1/4")
         public double ColumnGapFt { get; set; } = 0.25 / 12.0;
+
+        // Gap between "pages" vertically (1")
+        public double PageGapFt { get; set; } = 1.0 / 12.0;
 
         public void Execute(UIApplication app)
         {
@@ -67,7 +81,7 @@ namespace ShortFormSpecApp
                     return;
                 }
 
-                using (Transaction t = new Transaction(doc, "Place Multiple Specs"))
+                using (Transaction t = new Transaction(doc, "Place Multiple Specs (Columns)"))
                 {
                     t.Start();
 
@@ -82,51 +96,131 @@ namespace ShortFormSpecApp
 
                     double wrapWidth = WrapWidthFt > 0 ? WrapWidthFt : 2.5;
                     double pageHeight = PageHeightFt > 0 ? PageHeightFt : 7.5;
+                    double pageWidth = PageWidthFt > 0 ? PageWidthFt : 3.0;
 
-                    // Column origin
-                    double colX = LeftMarginFt;
-                    double cursorYFromTop = 0.0; // how far down we are in current column
+                    // Build one combined paragraph list across all DOCX,
+                    // with 3 blank rows between specs.
+                    var allParas = new List<string>();
+                    var allMeta = new List<ParaMeta>();
 
                     foreach (var path in paths)
                     {
-                        ParsedSpec parsed = DocxSpecParser.Parse(path);
+                        ParsedSpec parsed;
+                        try { parsed = DocxSpecParser.Parse(path); }
+                        catch { continue; }
+
                         if (parsed == null || string.IsNullOrWhiteSpace(parsed.Text) || parsed.Paragraphs == null || parsed.Paragraphs.Count == 0)
                             continue;
 
-                        // Build and place this spec at current column/cursor.
-                        // If it doesn't fit, move to next column and try again.
-                        bool placed = TryPlaceOneSpec(
-                            doc, sheet, textTypeId, opts,
-                            parsed,
-                            colX,
-                            cursorYFromTop,
-                            wrapWidth,
-                            pageHeight,
-                            out double noteHeightFt);
+                        // Extract paragraph text segments exactly like single handler
+                        var paraTexts = parsed.Paragraphs
+                            .Select(p =>
+                                (p.Length > 0 &&
+                                 p.Start >= 0 &&
+                                 p.Start + p.Length <= parsed.Text.Length)
+                                    ? parsed.Text.Substring(p.Start, p.Length)
+                                    : "")
+                            .ToList();
 
-                        if (!placed)
+                        // Append these paragraphs
+                        for (int i = 0; i < paraTexts.Count; i++)
                         {
-                            // Move to next column and reset to top
-                            colX += wrapWidth + ColumnGapFt;
-                            cursorYFromTop = 0.0;
-
-                            // Try again in the new column
-                            placed = TryPlaceOneSpec(
-                                doc, sheet, textTypeId, opts,
-                                parsed,
-                                colX,
-                                cursorYFromTop,
-                                wrapWidth,
-                                pageHeight,
-                                out noteHeightFt);
-
-                            // If it STILL can’t be placed, skip it (prevents infinite loops)
-                            if (!placed)
-                                continue;
+                            allParas.Add(paraTexts[i] ?? "");
+                            allMeta.Add(new ParaMeta
+                            {
+                                IndentLevel = parsed.Paragraphs[i].IndentLevel,
+                                Style = parsed.Paragraphs[i].Style
+                            });
                         }
 
-                        // Advance down in current column
-                        cursorYFromTop += noteHeightFt + VerticalGapFt;
+                        // Add 3 blank rows between specs
+                        // (these are true blank paragraphs)
+                        for (int k = 0; k < 3; k++)
+                        {
+                            allParas.Add("");
+                            allMeta.Add(new ParaMeta
+                            {
+                                IndentLevel = 0,
+                                Style = 0   // default / non-heading
+                            });
+                        }
+                    }
+
+                    if (allParas.Count == 0)
+                    {
+                        TaskDialog.Show("Multiple Spec", "No readable text found in DOCX files.");
+                        t.RollBack();
+                        return;
+                    }
+
+                    // --- SINGLE-style line-based column breaking ---
+                    double wrapWidthIn = wrapWidth * 12.0;
+                    double pageHeightIn = pageHeight * 12.0;
+
+                    double textSizeIn = GetTextSizeInches(doc, textTypeId);
+                    double linePitchIn = textSizeIn * 1.2;
+                    int maxLines = Math.Max(1, (int)Math.Floor(pageHeightIn / linePitchIn));
+
+                    // Columns per page region (floor(pageWidth / (wrapWidth + 1/4")))
+                    double colPitchFt = wrapWidth + ColumnGapFt;
+                    int colsPerPage = Math.Max(1, (int)Math.Floor(pageWidth / colPitchFt));
+
+                    int paraIndex = 0;
+
+                    int pageIndex = 0;      // which "sheet region" down the sheet
+                    int colOnPage = 0;      // which column within the current page region
+
+                    // Origin for current page region (Y decreases to go "down")
+                    XYZ pageOrigin = new XYZ(LeftMarginFt, TopMarginFt - pageIndex * (pageHeight + PageGapFt), 0);
+
+                    while (paraIndex < allParas.Count)
+                    {
+                        int start = paraIndex;
+
+                        while (paraIndex < allParas.Count)
+                        {
+                            string candidateText =
+                                string.Join("\r", allParas.Skip(start).Take(paraIndex - start + 1))
+                                      .Trim('\r', '\n');
+
+                            int estLines = EstimateWrappedLines(candidateText, wrapWidthIn);
+
+                            if (estLines > maxLines && paraIndex > start)
+                                break;
+
+                            if (estLines > maxLines && paraIndex == start)
+                            {
+                                // one paragraph too tall by estimate, still place it to prevent infinite loops
+                                paraIndex++;
+                                break;
+                            }
+
+                            paraIndex++;
+                        }
+
+                        int count = paraIndex - start;
+                        if (count < 1) count = 1;
+
+                        // If we’ve filled the page width in columns, start a new "sheet region"
+                        if (colOnPage >= colsPerPage)
+                        {
+                            pageIndex++;
+                            colOnPage = 0;
+                            pageOrigin = new XYZ(LeftMarginFt, TopMarginFt - pageIndex * (pageHeight + PageGapFt), 0);
+                        }
+
+                        // Column insertion point in this page region
+                        XYZ colPoint = new XYZ(
+                            pageOrigin.X + colOnPage * colPitchFt,
+                            pageOrigin.Y,
+                            0);
+
+                        CreateFormattedNote(
+                            doc, sheet, textTypeId, opts,
+                            colPoint, wrapWidth,
+                            allParas, allMeta, start, count);
+
+                        colOnPage++;
                     }
 
                     // Clear batch after run
@@ -141,95 +235,61 @@ namespace ShortFormSpecApp
             }
         }
 
-        public string GetName() => "Multiple Spec External Event Handler";
+        public string GetName() => "Multiple Spec External Event Handler (Column-Based)";
 
-        private bool TryPlaceOneSpec(
+        // ---------------- NOTE CREATION + FORMATTING ----------------
+
+        private static TextNote CreateFormattedNote(
             Document doc,
             ViewSheet sheet,
             ElementId textTypeId,
             TextNoteOptions opts,
-            ParsedSpec parsed,
-            double colX,
-            double cursorYFromTop,
-            double wrapWidthFt,
-            double pageHeightFt,
-            out double noteHeightFt)
+            XYZ insertionPoint,
+            double wrapWidth,
+            List<string> paraTexts,
+            List<ParaMeta> meta,
+            int startParaIndex,
+            int count)
         {
-            noteHeightFt = 0;
+            string text = string.Join("\r", paraTexts.Skip(startParaIndex).Take(count))
+                .Trim('\r', '\n');
 
-            // Build the full text (keep paragraph breaks the parser produced)
-            string text = (parsed.Text ?? "").Trim('\r', '\n');
-            if (string.IsNullOrWhiteSpace(text))
-                return false;
+            TextNote note = TextNote.Create(doc, sheet.Id, insertionPoint, wrapWidth, text, opts);
 
-            // Place point in sheet coords: (x, y)
-            // We'll keep X increasing to the right, and Y increasing upward.
-            // To "stack downward", we reduce the Y coordinate.
-            // We'll interpret TopMarginFt as the top baseline.
-            XYZ insert = new XYZ(colX, TopMarginFt - cursorYFromTop, 0);
+            ApplyFormattingSafely(note, meta, startParaIndex, count);
 
-            // Create note
-            TextNote note = TextNote.Create(doc, sheet.Id, insert, wrapWidthFt, text, opts);
-
-            // Apply formatting safely (indent clamp + bold headings)
-            ApplyFormattingSafely(note, parsed);
-
-            // Measure height
-            BoundingBoxXYZ bb = note.get_BoundingBox(sheet);
-            if (bb == null)
-            {
-                // If no bounding box, assume it fits.
-                noteHeightFt = 0;
-                return true;
-            }
-
-            noteHeightFt = bb.Max.Y - bb.Min.Y;
-
-            // Check fit inside the column height.
-            // We consider used height from top as cursorYFromTop, and new height adds noteHeightFt.
-            bool fits = (cursorYFromTop + noteHeightFt) <= pageHeightFt;
-
-            if (!fits)
-            {
-                // Delete this note because it doesn't fit here
-                doc.Delete(note.Id);
-                noteHeightFt = 0;
-                return false;
-            }
-
-            return true;
+            return note;
         }
 
-        private static void ApplyFormattingSafely(TextNote note, ParsedSpec parsed)
+        private static void ApplyFormattingSafely(TextNote note, List<ParaMeta> meta, int startParaIndex, int count)
         {
-            if (note == null || parsed?.Paragraphs == null || parsed.Paragraphs.Count == 0)
+            if (note == null || meta == null || meta.Count == 0)
                 return;
 
             FormattedText ft = note.GetFormattedText();
             string full = ft.GetPlainText() ?? "";
 
-            // Revit paragraphs are \r separated
-            var ranges = GetParagraphRanges(full);
+            var ranges = GetParagraphRanges(full, includeEmpty: false);
 
-            int count = Math.Min(parsed.Paragraphs.Count, ranges.Count);
+            int localCount = Math.Min(count,
+                Math.Min(meta.Count - startParaIndex, ranges.Count));
 
-            // Clamp indent so it never throws
             const int MAX_REVT_INDENT_LEVEL = 7;
 
-            for (int idx = 0; idx < count; idx++)
+            for (int i = 0; i < localCount; i++)
             {
-                var meta = parsed.Paragraphs[idx];
-                var range = ranges[idx];
+                var m = meta[startParaIndex + i];
+                var range = ranges[i];
 
-                int indent = Math.Max(0, meta.IndentLevel);
+                int indent = Math.Max(0, m.IndentLevel);
                 if (indent > MAX_REVT_INDENT_LEVEL)
                     indent = MAX_REVT_INDENT_LEVEL;
 
                 try { ft.SetIndentLevel(range, indent); } catch { }
 
-                if (meta.Style == SpecStyle.SectionTitle ||
-                    meta.Style == SpecStyle.PartTitle ||
-                    meta.Style == SpecStyle.MajorHeading)
+                if (m.Style == SpecStyle.SectionTitle ||
+                    m.Style == SpecStyle.PartTitle ||
+                    m.Style == SpecStyle.MajorHeading)
                 {
                     try { ft.SetBoldStatus(range, true); } catch { }
                 }
@@ -238,28 +298,73 @@ namespace ShortFormSpecApp
             note.SetFormattedText(ft);
         }
 
-        private static List<TextRange> GetParagraphRanges(string full)
+        // ---------------- LINE ESTIMATION HELPERS ----------------
+
+        private static double GetTextSizeInches(Document doc, ElementId textTypeId)
+        {
+            var tt = doc.GetElement(textTypeId) as TextNoteType;
+            if (tt == null) return 0.09375; // fallback 3/32"
+
+            var p = tt.get_Parameter(BuiltInParameter.TEXT_SIZE);
+            if (p == null) return 0.09375;
+
+            double textSizeFt = p.AsDouble();
+            return textSizeFt * 12.0;
+        }
+
+        private static int EstimateWrappedLines(string text, double wrapWidthInches, double avgCharsPerInch = 10.0)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+
+            int charsPerLine = Math.Max(10, (int)Math.Floor(wrapWidthInches * avgCharsPerInch));
+            int lines = 0;
+
+            foreach (var para in text.Split('\r'))
+            {
+                var s = para ?? "";
+                if (s.Length == 0)
+                {
+                    lines += 1;
+                    continue;
+                }
+
+                lines += (int)Math.Ceiling((double)s.Length / charsPerLine);
+            }
+
+            return Math.Max(1, lines);
+        }
+
+        // ---------------- PARAGRAPH RANGE HELPERS ----------------
+
+        private static List<TextRange> GetParagraphRanges(string full, bool includeEmpty = false)
         {
             var ranges = new List<TextRange>();
-            if (string.IsNullOrEmpty(full)) return ranges;
+            if (full == null) return ranges;
 
             int start = 0;
 
             for (int i = 0; i <= full.Length; i++)
             {
-                bool atEnd = i == full.Length;
-                bool atBreak = !atEnd && full[i] == '\r';
+                bool atEnd = (i == full.Length);
+                bool atBreak = (!atEnd && full[i] == '\r');
 
                 if (atEnd || atBreak)
                 {
                     int len = i - start;
-                    if (len > 0)
+                    if (includeEmpty || len > 0)
                         ranges.Add(new TextRange(start, len));
+
                     start = i + 1;
                 }
             }
 
             return ranges;
+        }
+
+        private struct ParaMeta
+        {
+            public int IndentLevel;
+            public SpecStyle Style;
         }
     }
 }
